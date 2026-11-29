@@ -137,6 +137,7 @@ function formatBytes(bytes) {
 let currentCompressTargetKB = 200;
 let currentCompressFile = null;
 let compressedBlob = null;
+let compressImageGeneration = 0;
 
 function setCompressTarget(kb) {
   currentCompressTargetKB = kb;
@@ -154,13 +155,22 @@ function setCompressTarget(kb) {
 
 function handleCompressImageUpload(files) {
   const file = files[0];
-  if (!file || !file.type.startsWith('image/')) return;
+  if (!file || !file.type.startsWith('image/')) {
+    ++compressImageGeneration;
+    currentCompressFile = null;
+    compressedBlob = null;
+    document.getElementById('result-compress-img').classList.add('hidden');
+    document.getElementById('btn-dl-compress-img').onclick = null;
+    return;
+  }
   currentCompressFile = file;
   document.getElementById('orig-size-img').textContent = formatBytes(file.size);
   runImageCompression(file);
 }
 
 async function runImageCompression(file) {
+  const generation = ++compressImageGeneration;
+  const targetKB = currentCompressTargetKB;
   const resultDiv = document.getElementById('result-compress-img');
   const previewImg = document.getElementById('preview-compress-img');
   const newSizeEl = document.getElementById('new-size-img');
@@ -172,6 +182,7 @@ async function runImageCompression(file) {
   const img = new Image();
   const reader = new FileReader();
   const fail = () => {
+    if (generation !== compressImageGeneration) return;
     currentCompressFile = null;
     alert('Gambar tidak dapat dibaca. Pilih berkas gambar yang valid.');
   };
@@ -181,12 +192,13 @@ async function runImageCompression(file) {
   reader.onload = (e) => {
     img.src = e.target.result;
     img.onload = async () => {
+      try {
       let maxDim = Math.max(img.width, img.height);
       let quality = 0.92;
       let blob = null;
 
       // Iterative canvas resize & quality adjustment to land strictly under target KB
-      const targetBytes = currentCompressTargetKB * 1024;
+      const targetBytes = targetKB * 1024;
 
       for (let attempt = 0; attempt < 8; attempt++) {
         const canvas = document.createElement('canvas');
@@ -200,10 +212,16 @@ async function runImageCompression(file) {
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
         blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', quality));
+        if (generation !== compressImageGeneration) return;
+        if (!blob) throw new Error('JPEG encoding failed');
         if (blob.size <= targetBytes || quality <= 0.25) break;
         quality -= 0.12;
       }
 
+      if (blob.size > targetBytes) {
+        alert('Ukuran target tidak dapat dicapai. Coba target yang lebih besar atau gambar lain.');
+        return;
+      }
       compressedBlob = blob;
       const url = URL.createObjectURL(blob);
       previewImg.src = url;
@@ -217,6 +235,10 @@ async function runImageCompression(file) {
         a.click();
       };
       lucide.createIcons();
+      } catch (err) {
+        if (generation !== compressImageGeneration) return;
+        alert('Gagal membuat JPEG. Coba pilih kembali gambar atau gunakan gambar lain.');
+      }
     };
   };
   reader.readAsDataURL(file);
