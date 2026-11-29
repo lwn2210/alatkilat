@@ -872,12 +872,17 @@ function setPdfCompressPreset(preset) {
 
 function handleCompressPdfUpload(files) {
   const file = files[0];
-  if (!file || !(file.type === 'application/pdf' || file.name.endsWith('.pdf'))) return;
-
   compressPdfGeneration++;
+  compressPdfFile = null;
+  compressedPdfBlob = null;
+  document.getElementById('result-compress-pdf').classList.add('hidden');
+  document.getElementById('box-compress-pdf-controls').classList.add('hidden');
   document.getElementById('compress-pdf-progress-box').classList.add('hidden');
   document.getElementById('btn-dl-compress-pdf').onclick = null;
-  compressedPdfBlob = null;
+  if (!file || !(file.type === 'application/pdf' || file.name.endsWith('.pdf')) || file.size <= 0) {
+    alert('Pilih berkas PDF yang valid dan tidak kosong.');
+    return;
+  }
   document.getElementById('btn-start-compress-pdf').classList.remove('hidden');
   compressPdfFile = file;
   document.getElementById('comp-pdf-name').textContent = file.name;
@@ -888,8 +893,8 @@ function handleCompressPdfUpload(files) {
 }
 
 async function executeCompressPdf() {
-  if (!compressPdfFile || typeof pdfjsLib === 'undefined') {
-    alert('PDF viewer library belum siap, coba refresh halaman.');
+  if (!compressPdfFile || typeof pdfjsLib === 'undefined' || typeof PDFLib === 'undefined') {
+    alert('Library PDF belum siap, coba refresh halaman.');
     return;
   }
 
@@ -942,6 +947,7 @@ async function executeCompressPdf() {
       await page.render({ canvasContext: ctx, viewport: viewport }).promise;
 
       const imgBlob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', quality));
+      if (!imgBlob) throw new Error('Gagal menyandikan halaman PDF. Coba lagi dengan preset kompresi lebih tinggi atau berkas yang lebih kecil.');
       const imgBuffer = await imgBlob.arrayBuffer();
       const embeddedJpg = await outPdf.embedJpg(imgBuffer);
 
