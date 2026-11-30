@@ -745,7 +745,7 @@ function transformText(type) {
   } else if (type === 'lower') {
     el.value = val.toLowerCase();
   } else if (type === 'title') {
-    el.value = val.toLowerCase().replace(/(?:^|\s)\w/g, (m) => m.toUpperCase());
+    el.value = val.toLowerCase().replace(/(?:^|\s)\p{L}/gu, (m) => m.toUpperCase());
   } else if (type === 'slug') {
     el.value = val.toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
