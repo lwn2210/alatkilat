@@ -1487,7 +1487,9 @@ function downloadJsonFile() {
 // ==========================================
 // TOOL 14: HASH GENERATOR & ENCODER TESTER
 // ==========================================
+let cryptoHashGeneration = 0;
 async function calculateCryptoHashes() {
+  const generation = ++cryptoHashGeneration;
   const input = document.getElementById('input-crypto-text').value;
 
   if (!input) {
@@ -1506,10 +1508,12 @@ async function calculateCryptoHashes() {
 
   // SHA-256
   const sha256Buf = await crypto.subtle.digest('SHA-256', data);
+  if (generation !== cryptoHashGeneration) return;
   document.getElementById('hash-sha256').textContent = bufferToHex(sha256Buf);
 
   // SHA-512
   const sha512Buf = await crypto.subtle.digest('SHA-512', data);
+  if (generation !== cryptoHashGeneration) return;
   document.getElementById('hash-sha512').textContent = bufferToHex(sha512Buf);
 
   // MD5
