@@ -248,6 +248,7 @@ async function runImageCompression(file) {
 // TOOL 2: PASFOTO BACKGROUND & RATIO
 // ==========================================
 let currentPasfotoImg = null;
+let pasfotoUploadGeneration = 0;
 let currentBgColor = '#d32f2f'; // default merah
 
 function setBgColor(hex) {
@@ -261,14 +262,31 @@ function setBgColor(hex) {
 }
 
 function handlePasfotoUpload(files) {
+  const generation = ++pasfotoUploadGeneration;
+  currentPasfotoImg = null;
+  document.getElementById('result-pasfoto').classList.add('hidden');
+  document.getElementById('btn-dl-pasfoto').onclick = null;
   const file = files[0];
   if (!file) return;
 
   const reader = new FileReader();
+  reader.onerror = () => {
+    if (generation !== pasfotoUploadGeneration) return;
+    currentPasfotoImg = null;
+    document.getElementById('result-pasfoto').classList.add('hidden');
+    document.getElementById('btn-dl-pasfoto').onclick = null;
+    alert('Foto tidak dapat dibaca. Pilih kembali gambar PNG/JPEG lalu coba lagi.');
+  };
   reader.onload = (e) => {
+    if (generation !== pasfotoUploadGeneration) return;
     const img = new Image();
+    img.onerror = () => {
+      if (generation !== pasfotoUploadGeneration) return;
+      alert('Foto tidak dapat dibaca atau rusak. Pilih gambar PNG/JPEG yang valid lalu coba lagi.');
+    };
     img.src = e.target.result;
     img.onload = () => {
+      if (generation !== pasfotoUploadGeneration) return;
       currentPasfotoImg = img;
       renderPasfoto();
     };
@@ -319,10 +337,17 @@ function renderPasfoto() {
   resultDiv.classList.remove('hidden');
 
   dlBtn.onclick = () => {
+    const generation = pasfotoUploadGeneration;
+    const backgroundColor = currentBgColor;
     canvas.toBlob((blob) => {
+      if (generation !== pasfotoUploadGeneration) return;
+      if (!blob) {
+        alert('Foto JPEG gagal dibuat. Coba unduh ulang; jika masih gagal, pilih gambar yang lebih kecil.');
+        return;
+      }
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `pasfoto-${ratio}-${currentBgColor === '#d32f2f' ? 'merah' : currentBgColor === '#ffffff' ? 'putih' : 'biru'}.jpg`;
+      a.download = `pasfoto-${ratio}-${backgroundColor === '#d32f2f' ? 'merah' : backgroundColor === '#ffffff' ? 'putih' : 'biru'}.jpg`;
       a.click();
     }, 'image/jpeg', 0.95);
   };
