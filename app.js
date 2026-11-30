@@ -1726,9 +1726,15 @@ function copyCleanedText() {
 // TOOL 16: OCR GAMBAR KE TEKS
 // ==========================================
 let currentOcrText = '';
+let ocrGeneration = 0;
 
 async function handleOcrUpload(files) {
+  const generation = ++ocrGeneration;
   const file = files[0];
+  currentOcrText = '';
+  document.getElementById('output-ocr-text').value = '';
+  document.getElementById('result-ocr-box').classList.add('hidden');
+  document.getElementById('ocr-progress-box').classList.add('hidden');
   if (!file) return;
   if (!file.type.startsWith('image/')) {
     currentOcrText = '';
@@ -1748,13 +1754,19 @@ async function handleOcrUpload(files) {
   progressBox.classList.remove('hidden');
   resultBox.classList.add('hidden');
 
+  let worker;
   try {
     if (typeof Tesseract === 'undefined') {
       throw new Error('Modul OCR sedang dimuat, coba sesaat lagi.');
     }
+    // Decode first: Tesseract 5 can surface malformed-image errors as uncaught worker errors.
+    const bitmap = await createImageBitmap(file);
+    bitmap.close();
+    if (generation !== ocrGeneration) return;
 
-    const worker = await Tesseract.createWorker('ind+eng', 1, {
+    worker = await Tesseract.createWorker('ind+eng', 1, {
       logger: m => {
+        if (generation !== ocrGeneration) return;
         if (m.status === 'recognizing text') {
           const pct = Math.round((m.progress || 0) * 100);
           progressBar.style.width = pct + '%';
@@ -1766,22 +1778,26 @@ async function handleOcrUpload(files) {
       }
     });
 
+    if (generation !== ocrGeneration) return;
     const ret = await worker.recognize(file);
+    if (generation !== ocrGeneration) return;
     currentOcrText = ret.data.text.trim();
     outputArea.value = currentOcrText;
-
-    await worker.terminate();
 
     progressBox.classList.add('hidden');
     resultBox.classList.remove('hidden');
     lucide.createIcons();
   } catch (err) {
-    alert('Gagal membaca teks gambar: ' + err.message);
+    if (generation !== ocrGeneration) return;
+    alert('Gagal membaca teks gambar. Pastikan gambar JPG/PNG/WebP tidak rusak, lalu coba lagi. ' + (err.message || ''));
     progressBox.classList.add('hidden');
+  } finally {
+    if (worker) await worker.terminate();
   }
 }
 
 function copyOcrText() {
+  currentOcrText = document.getElementById('output-ocr-text').value;
   if (!currentOcrText) return;
   navigator.clipboard.writeText(currentOcrText).then(() => {
     alert('Hasil OCR berhasil disalin ke clipboard!');
@@ -1789,6 +1805,7 @@ function copyOcrText() {
 }
 
 function downloadOcrTxt() {
+  currentOcrText = document.getElementById('output-ocr-text').value;
   if (!currentOcrText) return;
   const blob = new Blob([currentOcrText], { type: 'text/plain;charset=utf-8' });
   const a = document.createElement('a');
