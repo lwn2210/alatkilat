@@ -681,14 +681,19 @@ function generateQRCode() {
   const box = document.getElementById('qrcode-box');
   const res = document.getElementById('result-qr');
 
+  res.classList.add('hidden');
+  box.innerHTML = '';
+  qrInstance = null;
+
   if (!text) {
     alert('Masukkan link atau teks terlebih dahulu.');
     return;
   }
 
-  res.classList.add('hidden');
-  box.innerHTML = '';
-  qrInstance = null;
+  if (typeof QRCode !== 'function' || !QRCode.CorrectLevel) {
+    alert('Pustaka QR belum termuat. Periksa koneksi lalu muat ulang halaman dan coba lagi.');
+    return;
+  }
   try {
   qrInstance = new QRCode(box, {
     text: text,
