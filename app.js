@@ -486,9 +486,8 @@ async function executeImgToPdf() {
       let embeddedImg;
       if (file.type.includes('png')) {
         embeddedImg = await pdfDoc.embedPng(buffer);
-      } else if (file.type === 'image/jpeg') {
-        embeddedImg = await pdfDoc.embedJpg(buffer);
       } else {
+        // Normalize JPEG EXIF orientation using the browser's decoded pixels.
         const bitmap = await createImageBitmap(file);
         const canvas = document.createElement('canvas');
         canvas.width = bitmap.width;
