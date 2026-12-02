@@ -359,8 +359,11 @@ document.getElementById('select-pasfoto-ratio')?.addEventListener('change', rend
 // TOOL 3: GABUNG PDF (MERGE)
 // ==========================================
 let mergePdfFiles = [];
+let mergePdfGeneration = 0;
+let mergePdfBusy = false;
 
 function handleMergePdfUpload(files) {
+  mergePdfGeneration++;
   for (let f of files) {
     if (f.type === 'application/pdf' || f.name.endsWith('.pdf')) {
       mergePdfFiles.push(f);
@@ -390,16 +393,21 @@ function updateMergeList() {
     list.appendChild(li);
   });
 
-  btn.disabled = mergePdfFiles.length < 2;
+  btn.disabled = mergePdfBusy || mergePdfFiles.length < 2;
   btn.onclick = executeMergePdf;
 }
 
 function removeMergeFile(idx) {
+  mergePdfGeneration++;
   mergePdfFiles.splice(idx, 1);
   updateMergeList();
 }
 
 async function executeMergePdf() {
+  if (mergePdfBusy || mergePdfFiles.length < 2) return;
+  mergePdfBusy = true;
+  const generation = mergePdfGeneration;
+  const files = mergePdfFiles.slice();
   const btn = document.getElementById('btn-run-merge-pdf');
   btn.disabled = true;
   btn.textContent = 'Menggabungkan berkas...';
@@ -407,7 +415,7 @@ async function executeMergePdf() {
   try {
     const mergedPdf = await PDFLib.PDFDocument.create();
 
-    for (let file of mergePdfFiles) {
+    for (let file of files) {
       const arrayBuffer = await file.arrayBuffer();
       const pdf = await PDFLib.PDFDocument.load(arrayBuffer);
       const copiedPages = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
@@ -415,15 +423,18 @@ async function executeMergePdf() {
     }
 
     const mergedBytes = await mergedPdf.save();
+    if (generation !== mergePdfGeneration) return;
     const blob = new Blob([mergedBytes], { type: 'application/pdf' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `gabungan-dokumen-${Date.now()}.pdf`;
     a.click();
   } catch (err) {
+    if (generation !== mergePdfGeneration) return;
     alert('Gagal menggabungkan PDF: ' + err.message);
   } finally {
-    btn.disabled = false;
+    mergePdfBusy = false;
+    btn.disabled = mergePdfFiles.length < 2;
     btn.innerHTML = `<i data-lucide="combine" class="w-4 h-4"></i> Gabungkan & Download PDF`;
     lucide.createIcons();
   }
