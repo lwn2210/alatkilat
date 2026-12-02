@@ -1915,23 +1915,51 @@ function getOlshopUrl(marketplace, keyword, cheapest) {
 
 function openOlshopSearch(marketplace) {
   const keyword = document.getElementById('olshop-keyword').value.trim();
+  document.getElementById('olshop-manual-links')?.remove();
   if (!keyword) {
     alert('Ketik nama barang yang mau dicari terlebih dahulu.');
     return;
   }
   const cheapest = document.getElementById('olshop-sort-cheapest').checked;
   const url = getOlshopUrl(marketplace, keyword, cheapest);
+  showOlshopManualLinks([marketplace], keyword, cheapest);
   window.open(url, '_blank');
+}
+
+function showOlshopManualLinks(marketplaces, keyword, cheapest) {
+  let links = document.getElementById('olshop-manual-links');
+  if (!links) {
+    links = document.createElement('div');
+    links.id = 'olshop-manual-links';
+    links.className = 'p-3 text-sm text-blue-300 space-y-2';
+    document.getElementById('tool-olshop-finder').appendChild(links);
+  }
+  links.replaceChildren();
+  const message = document.createElement('p');
+  message.textContent = 'Jika tab tidak terbuka, gunakan tautan manual berikut:';
+  links.append(message);
+  marketplaces.forEach(marketplace => {
+    const link = document.createElement('a');
+    link.href = getOlshopUrl(marketplace, keyword, cheapest);
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = `Buka ${marketplace}`;
+    link.className = 'block underline';
+    links.append(link);
+  });
 }
 
 function openAllOlshopTabs() {
   const keyword = document.getElementById('olshop-keyword').value.trim();
+  document.getElementById('olshop-manual-links')?.remove();
   if (!keyword) {
     alert('Ketik nama barang yang mau dicari terlebih dahulu.');
     return;
   }
   const cheapest = document.getElementById('olshop-sort-cheapest').checked;
-  ['tokopedia', 'shopee', 'blibli', 'lazada'].forEach(mp => {
+  const marketplaces = ['tokopedia', 'shopee', 'blibli', 'lazada'];
+  showOlshopManualLinks(marketplaces, keyword, cheapest);
+  marketplaces.forEach(mp => {
     window.open(getOlshopUrl(mp, keyword, cheapest), '_blank');
   });
 }
