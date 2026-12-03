@@ -444,10 +444,16 @@ async function executeMergePdf() {
 // TOOL 4: FOTO / SCAN KE PDF
 // ==========================================
 let imgToPdfFiles = [];
+let imgToPdfGeneration = 0;
+let imgToPdfBusy = false;
 
 function handleImgToPdfUpload(files) {
-  for (let f of files) {
-    if (f.type.startsWith('image/')) imgToPdfFiles.push(f);
+  imgToPdfGeneration++;
+  const incoming = Array.from(files);
+  if (imgToPdfFiles.length + incoming.length > 20 || incoming.some(f => !['image/png','image/jpeg'].includes(f.type) || !f.size)) {
+    alert('Pilih hingga 20 berkas PNG/JPEG yang tidak kosong.');
+  } else {
+    imgToPdfFiles.push(...incoming);
   }
   updateImgToPdfList();
 }
@@ -472,43 +478,79 @@ function updateImgToPdfList() {
     list.appendChild(li);
   });
 
-  btn.disabled = imgToPdfFiles.length === 0;
+  btn.disabled = imgToPdfBusy || imgToPdfFiles.length === 0;
   btn.onclick = executeImgToPdf;
 }
 
 function removeImgToPdfFile(idx) {
+  imgToPdfGeneration++;
   imgToPdfFiles.splice(idx, 1);
   updateImgToPdfList();
 }
 
 async function executeImgToPdf() {
+  if (imgToPdfBusy || !imgToPdfFiles.length) return;
+  imgToPdfBusy = true;
+  const generation = imgToPdfGeneration;
+  const files = imgToPdfFiles.slice();
+  const current = () => generation === imgToPdfGeneration;
   const btn = document.getElementById('btn-run-img-pdf');
   btn.disabled = true;
   btn.textContent = 'Membuat Dokumen PDF...';
 
   try {
+    let declared = 0, actual = 0, pixels = 0;
+    const prepared = [];
+    for (const file of files) {
+      if (!['image/png', 'image/jpeg'].includes(file.type) || !Number.isSafeInteger(file.size) || file.size <= 0) throw new Error('Hanya PNG/JPEG yang berisi data didukung.');
+      declared += file.size;
+      if (declared > 20 * 1024 * 1024) throw new Error('Total gambar melebihi 20 MiB.');
+    }
+    for (const file of files) {
+      const buffer = await file.arrayBuffer();
+      if (!current()) return;
+      actual += buffer.byteLength;
+      if (!buffer.byteLength || actual > 20 * 1024 * 1024) throw new Error('Total data gambar melebihi 20 MiB atau kosong.');
+      const type = file.type === 'image/png' ? 'png' : 'jpeg';
+      const header = LamaranResources.imageHeader(new Uint8Array(buffer), type);
+      pixels += header.pixels;
+      if (header.pixels > 16000000 || pixels > 40000000) throw new Error('Batas piksel terlampaui (16 MP per gambar, 40 MP total).');
+      prepared.push({file, buffer, type, header});
+    }
     const pdfDoc = await PDFLib.PDFDocument.create();
     // A4 standard points: 595.28 x 841.89
     const A4_W = 595.28;
     const A4_H = 841.89;
 
-    for (let file of imgToPdfFiles) {
-      const buffer = await file.arrayBuffer();
+    for (const {file, buffer, type, header} of prepared) {
       let embeddedImg;
-      if (file.type.includes('png')) {
+      if (type === 'png') {
         embeddedImg = await pdfDoc.embedPng(buffer);
       } else {
         // Normalize JPEG EXIF orientation using the browser's decoded pixels.
-        const bitmap = await createImageBitmap(file);
-        const canvas = document.createElement('canvas');
-        canvas.width = bitmap.width;
-        canvas.height = bitmap.height;
-        canvas.getContext('2d').drawImage(bitmap, 0, 0);
-        bitmap.close();
-        const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-        embeddedImg = await pdfDoc.embedPng(await png.arrayBuffer());
+        let bitmap, canvas;
+        try {
+          bitmap = await createImageBitmap(file);
+          if (!current()) return;
+          const swap = LamaranResources.jpegOrientation(new Uint8Array(buffer)) >= 5;
+          if (bitmap.width !== (swap ? header.height : header.width) || bitmap.height !== (swap ? header.width : header.height)) throw new Error('Dimensi hasil decode tidak cocok dengan header.');
+          canvas = document.createElement('canvas');
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('Canvas tidak tersedia.');
+          ctx.drawImage(bitmap, 0, 0);
+          const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+          if (!current()) return;
+          if (!png) throw new Error('Gagal memproses gambar; coba lagi.');
+          embeddedImg = await pdfDoc.embedPng(await png.arrayBuffer());
+        } finally {
+          if (bitmap) bitmap.close();
+          if (canvas) { canvas.width = 0; canvas.height = 0; }
+        }
       }
 
+      if (!current()) return;
       const page = pdfDoc.addPage([A4_W, A4_H]);
       const imgDims = embeddedImg.scaleToFit(A4_W - 60, A4_H - 60);
 
@@ -521,15 +563,18 @@ async function executeImgToPdf() {
     }
 
     const pdfBytes = await pdfDoc.save();
+    if (!current()) return;
     const blob = new Blob([pdfBytes], { type: 'application/pdf' });
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(blob);
+    a.href = url;
     a.download = `dokumen-foto-${Date.now()}.pdf`;
-    a.click();
+    try { a.click(); } finally { setTimeout(() => URL.revokeObjectURL(url), 60000); }
   } catch (err) {
-    alert('Gagal membuat PDF: ' + err.message);
+    if (current()) alert('Gagal membuat PDF: ' + err.message);
   } finally {
-    btn.disabled = false;
+    imgToPdfBusy = false;
+    btn.disabled = imgToPdfFiles.length === 0;
     btn.innerHTML = `<i data-lucide="file-text" class="w-4 h-4"></i> Buat Dokumen PDF`;
     lucide.createIcons();
   }

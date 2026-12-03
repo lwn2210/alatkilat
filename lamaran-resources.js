@@ -46,6 +46,44 @@
     if (!Number.isSafeInteger(pixels) || pixels > MAX_IMAGE_PIXELS) throw new Error('Gambar melebihi 25 megapiksel');
     return {width, height, pixels};
   }
+  // Reject ambiguous EXIF rather than guessing how a decoder resolves it.
+  function jpegOrientation(bytes) {
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (bytes.length < 2 || bytes[0] !== 255 || bytes[1] !== 216) bad();
+    let pos = 2, orientation = 1, seenExif = false, seenTag = false;
+    while (pos < bytes.length) {
+      if (bytes[pos++] !== 255) bad();
+      while (pos < bytes.length && bytes[pos] === 255) pos++;
+      if (pos >= bytes.length) bad();
+      const marker = bytes[pos++];
+      if (marker === 0xda || marker === 0xd9) break;
+      if (marker === 1 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+      if (pos + 2 > bytes.length) bad();
+      const length = v.getUint16(pos), end = pos + length, start = pos + 2;
+      if (length < 2 || end > bytes.length) bad();
+      if (marker === 0xe1 && end - start >= 6 && [69,120,105,102,0,0].every((b,i) => bytes[start+i] === b)) {
+        if (seenExif) bad();
+        seenExif = true;
+        const t = start + 6;
+        if (t + 8 > end) bad();
+        const le = bytes[t] === 73 && bytes[t+1] === 73;
+        if (!(le || (bytes[t] === 77 && bytes[t+1] === 77)) || v.getUint16(t+2,le) !== 42) bad();
+        const ifd = t + v.getUint32(t+4,le);
+        if (ifd < t+8 || ifd+2 > end) bad();
+        const count = v.getUint16(ifd,le);
+        if (ifd+2+count*12+4 > end) bad();
+        for (let i=0; i<count; i++) {
+          const e = ifd+2+i*12;
+          if (v.getUint16(e,le) !== 274) continue;
+          if (seenTag || v.getUint16(e+2,le) !== 3 || v.getUint32(e+4,le) !== 1) bad();
+          seenTag = true; orientation = v.getUint16(e+8,le);
+          if (orientation < 1 || orientation > 8) bad();
+        }
+      }
+      pos = end;
+    }
+    return orientation;
+  }
   function newBudget(inputBytes) {
     let used = 0;
     const reserve = bytes => {
@@ -61,7 +99,7 @@
       pdf: (pages, objects, streamBytes) => reserve(pages * 65536 + objects * 1024 + streamBytes)
     };
   }
-  const api = {imageHeader, MAX_IMAGE_PIXELS, newBudget};
+  const api = {imageHeader, jpegOrientation, MAX_IMAGE_PIXELS, newBudget};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.LamaranResources = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
