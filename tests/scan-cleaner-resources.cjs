@@ -1,0 +1,37 @@
+const {chromium}=require(process.env.PLAYWRIGHT_PATH||'playwright');
+const assert=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib');
+function crc(bytes){let n=0xffffffff;for(const b of bytes){n^=b;for(let i=0;i<8;i++)n=(n>>>1)^((n&1)?0xedb88320:0)}return (n^0xffffffff)>>>0}
+function chunk(type,data){const t=Buffer.from(type),b=Buffer.alloc(data.length+12);b.writeUInt32BE(data.length);t.copy(b,4);data.copy(b,8);b.writeUInt32BE(crc(Buffer.concat([t,data])),8+data.length);return b}
+function png(w,h,body=true){const header=Buffer.alloc(13);header.writeUInt32BE(w);header.writeUInt32BE(h,4);header[8]=8;header[9]=6;const parts=[Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',header)];if(body){const row=Buffer.alloc(1+w*4);for(let x=0;x<w;x++)Buffer.from([36,120,204,255]).copy(row,1+x*4);const raw=Buffer.alloc(row.length*h);for(let y=0;y<h;y++)row.copy(raw,y*row.length);parts.push(chunk('IDAT',zlib.deflateSync(raw)),chunk('IEND',Buffer.alloc(0)))}return Buffer.concat(parts)}
+(async()=>{
+ const root=path.resolve(__dirname,'..'),out=process.env.OUTPUT_DIR;assert.ok(out);fs.mkdirSync(out,{recursive:true});
+ const server=http.createServer((req,res)=>{const f=path.resolve(root,'.'+new URL(req.url,'http://localhost').pathname);if(!f.startsWith(root+path.sep))return res.writeHead(403).end();fs.readFile(f,(e,b)=>{if(e)return res.writeHead(404).end();res.setHeader('Content-Type',f.endsWith('.js')?'text/javascript':f.endsWith('.html')?'text/html':'application/octet-stream');res.end(b)})});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;const cases=[],errors=[],limit=20*1024*1024,small=png(2,2);
+ try{
+  browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true});const p=await browser.newPage({acceptDownloads:true});p.setDefaultTimeout(30000);p.on('pageerror',e=>errors.push(e.message));let downloads=0;p.on('download',()=>downloads++);
+  await p.addInitScript(()=>{const add=EventTarget.prototype.addEventListener;EventTarget.prototype.addEventListener=function(type,fn,options){if((this.id==='file'&&type==='change')||(this.id==='apply'&&type==='click')){const id=this.id;return add.call(this,type,function(...args){const result=fn.apply(this,args);window[id+'Done']=Promise.resolve(result);return result},options)}return add.call(this,type,fn,options)};window.decodeCalls=0;const decode=window.createImageBitmap;window.createImageBitmap=(...a)=>{window.decodeCalls++;return decode(...a)};window.readCalls=0;const read=File.prototype.arrayBuffer;File.prototype.arrayBuffer=function(...a){window.readCalls++;return read.apply(this,a)};const size=Object.getOwnPropertyDescriptor(Blob.prototype,'size');Object.defineProperty(File.prototype,'size',{get(){return window.sizeOverride??size.get.call(this)},configurable:true})});
+  assert.equal((await p.goto(`http://127.0.0.1:${server.address().port}/scan-cleaner.html`)).status(),200);
+  async function load(buffer,name='image.png',mimeType='image/png'){await p.locator('#file').setInputFiles({name,mimeType,buffer});await p.evaluate(()=>window.fileDone)}
+  async function ready(){await p.evaluate(()=>{window.sizeOverride=undefined});await load(small);assert.match(await p.locator('#status').textContent(),/Gambar siap/);await p.locator('#apply').click();await p.evaluate(()=>window.applyDone);assert.ok(await p.locator('#download').isEnabled())}
+  async function reject(id,action,{read,pattern}){await ready();const old=await p.evaluate(()=>({read:readCalls,decode:decodeCalls})),count=downloads;await action();await p.evaluate(()=>window.fileDone);assert.match(await p.locator('#status').textContent(),pattern);assert.ok(await p.locator('#download').isDisabled());assert.deepEqual(await p.evaluate(()=>[document.getElementById('before').width,document.getElementById('after').width]),[0,0]);assert.equal(await p.evaluate(()=>decodeCalls),old.decode);assert.equal(await p.evaluate(()=>readCalls),old.read+read);await p.locator('#apply').click();await p.evaluate(()=>window.applyDone);assert.ok(await p.locator('#download').isDisabled());assert.match(await p.locator('#status').textContent(),/Pilih gambar dahulu/);assert.equal(downloads,count);cases.push({id,status:'PASS',noDecode:true,readDelta:read});console.log('PASS predecode/stale invalidation',id)}
+  await reject('empty-file-list',async()=>p.locator('#file').setInputFiles([]),{read:0,pattern:/tidak kosong/});
+  await reject('zero-declared-and-actual',()=>load(Buffer.alloc(0)),{read:0,pattern:/tidak kosong/});
+  await reject('declared-byte-plus-one',async()=>{await p.evaluate(n=>window.sizeOverride=n,limit+1);await load(small)},{read:0,pattern:/maksimal 20 MiB/});
+  await reject('actual-zero-size-seam',async()=>{await p.evaluate(()=>window.sizeOverride=1);await load(Buffer.alloc(0))},{read:1,pattern:/Ukuran gambar tidak valid/});
+  const padded=Buffer.alloc(limit+1);small.copy(padded);
+  await reject('actual-byte-plus-one-size-seam',async()=>{await p.evaluate(()=>window.sizeOverride=1);await load(padded)},{read:1,pattern:/Ukuran gambar tidak valid/});
+  await reject('png-pixels-plus-one',()=>load(png(25000001,1,false)),{read:1,pattern:/25 megapiksel/});
+  await reject('png-zero-dimension',()=>load(png(0,1,false)),{read:1,pattern:/Header gambar rusak/});
+  const jpeg=Buffer.from([255,216,255,192,0,11,8,19,137,19,136,1,1,17,0,255,217]); // 5001*5000, valid bounded SOF header only
+  await reject('jpeg-over-pixel-limit',()=>load(jpeg,'over.jpg','image/jpeg'),{read:1,pattern:/25 megapiksel/});
+  const broken=Buffer.from(small);broken[29]^=1;
+  await reject('png-invalid-header-crc',()=>load(broken),{read:1,pattern:/Header gambar rusak/});
+  async function exportPNG(id,buffer,seam=false){await p.evaluate(value=>window.sizeOverride=value,seam?1:undefined);const old=await p.evaluate(()=>decodeCalls);await load(buffer);assert.match(await p.locator('#status').textContent(),/Gambar siap/);assert.equal(await p.evaluate(()=>decodeCalls),old+1);await p.locator('#width').fill('2');await p.locator('#height').fill('2');await p.locator('#apply').click();await p.evaluate(()=>window.applyDone);assert.match(await p.locator('#status').textContent(),/Pratinjau siap/);const [d]=await Promise.all([p.waitForEvent('download'),p.locator('#download').click()]);await d.saveAs(path.join(out,id+'.png'));cases.push({id,status:'PASS',file:id+'.png',inputBytes:buffer.length,actualDecode:true,sizeSeam:seam});console.log('PASS real boundary-source export',id)}
+  await exportPNG('declared-and-actual-byte-exact',padded.subarray(0,limit));
+  await exportPNG('actual-byte-exact-size-seam',padded.subarray(0,limit),true);
+  await exportPNG('pixel-exact-25000000',png(5000,5000));
+  await exportPNG('recovery-after-boundaries',small);
+  assert.deepEqual(errors,[]);assert.equal(cases.length,13);assert.equal(new Set(cases.map(c=>c.id)).size,13);
+  fs.writeFileSync(path.join(out,'resources-browser.json'),JSON.stringify({browser:browser.version(),resolvedURL:p.url(),cases,errors,downloadCount:downloads,scope:'Localhost Chrome complete handlers. Empty setInputFiles is empty-change path, not native chooser cancel. File.size seams labeled. Real padded PNG20MiB at exact byte cap; real25MP PNG decoded, crop2x2 exported. Over-pixel headers intentionally incomplete: rejection before decode only. Not low-memory/device guarantees.'},null,2));
+ }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
+})().catch(e=>{console.error(e);process.exitCode=1});

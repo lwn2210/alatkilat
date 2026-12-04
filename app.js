@@ -447,7 +447,24 @@ let imgToPdfFiles = [];
 let imgToPdfGeneration = 0;
 let imgToPdfBusy = false;
 
+function receiveScanPdfOffer(blob) {
+  switchView('tool-img-to-pdf');
+  document.getElementById('scan-pdf-offer')?.remove();
+  try {
+    const size = Object.getOwnPropertyDescriptor(Blob.prototype, 'size').get.call(blob);
+    const type = Object.getOwnPropertyDescriptor(Blob.prototype, 'type').get.call(blob);
+    if (size < 1 || size > 20 * 1024 * 1024 || type !== 'image/png') return;
+  } catch (_) { return; }
+  const offer = document.createElement('section'); offer.id = 'scan-pdf-offer';
+  const text = document.createElement('p'); text.textContent = 'Terima hasil Scan Cleaner? Gambar belum ditambahkan sebelum Anda menerima.';
+  const accept = document.createElement('button'); accept.id = 'accept-scan'; accept.type = 'button'; accept.textContent = 'Terima gambar';
+  accept.onclick = () => { offer.remove(); handleImgToPdfUpload([new File([blob], 'scan-cleaner.png', {type:'image/png'})]); };
+  const decline = document.createElement('button'); decline.id = 'decline-scan'; decline.type = 'button'; decline.textContent = 'Tolak'; decline.onclick = () => offer.remove();
+  offer.append(text, accept, decline); document.getElementById('list-img-pdf').before(offer);
+}
+
 function handleImgToPdfUpload(files) {
+  document.getElementById('scan-pdf-offer')?.remove();
   imgToPdfGeneration++;
   const incoming = Array.from(files);
   if (imgToPdfFiles.length + incoming.length > 20 || incoming.some(f => !['image/png','image/jpeg'].includes(f.type) || !f.size)) {
