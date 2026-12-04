@@ -1078,12 +1078,15 @@ async function executeCompressPdf() {
 
     const savingPct = Math.round(((origSize - newSize) / origSize) * 100);
     const savingEl = document.getElementById('res-comp-saving');
-    if (savingPct > 0) {
-      savingEl.textContent = `Berhasil menghemat: ${savingPct}% ukuran berkas! 🎉`;
-      savingEl.className = 'text-xs text-brand-400 font-bold';
-    } else {
-      savingEl.textContent = 'Ukuran berkas sudah optimal.';
+    if (newSize > origSize) {
+      savingEl.textContent = 'Hasil lebih besar daripada berkas asli. Gunakan berkas asli jika membutuhkan ukuran lebih kecil.';
+      savingEl.className = 'text-xs text-amber-400 font-medium';
+    } else if (newSize === origSize) {
+      savingEl.textContent = 'Ukuran hasil sama dengan berkas asli.';
       savingEl.className = 'text-xs text-slate-400 font-medium';
+    } else {
+      savingEl.textContent = `Ukuran hasil lebih kecil (${savingPct}% setelah pembulatan).`;
+      savingEl.className = 'text-xs text-brand-400 font-bold';
     }
 
     document.getElementById('btn-dl-compress-pdf').onclick = () => {

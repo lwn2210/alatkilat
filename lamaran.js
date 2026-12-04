@@ -47,6 +47,10 @@
   };
   outputName.addEventListener('input', updateSettings);
   limitInput.addEventListener('input', updateSettings);
+  document.getElementById('lamaran-preset-2mb').addEventListener('click', () => {
+    limitInput.value = '2000';
+    updateSettings();
+  });
 
   const renderList = () => {
     list.replaceChildren();

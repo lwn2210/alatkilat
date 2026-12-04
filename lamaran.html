@@ -50,6 +50,8 @@
       <label for="lamaran-name">Nama PDF hasil</label>
       <input id="lamaran-name" type="text" value="berkas-lamaran.pdf" maxlength="160" aria-describedby="lamaran-name-help">
       <p id="lamaran-name-help" class="note">Karakter path, kontrol, dan karakter tidak aman diganti; akhiran .pdf ditambahkan otomatis. Nama kosong memakai berkas-lamaran.pdf.</p>
+      <button type="button" id="lamaran-preset-2mb">Lamaran 2 MB</button>
+      <p class="note">2 MB = 2.000.000 byte (1 MB = 1.000.000 byte). Ini hanya batas pembanding, bukan kompresi atau jaminan diterima institusi.</p>
       <label for="lamaran-limit">Batas ukuran (KB)</label>
       <input id="lamaran-limit" type="text" inputmode="decimal" value="1000" aria-describedby="lamaran-limit-help lamaran-limit-error">
       <p id="lamaran-limit-help" class="note">Masukkan angka positif minimal 0.001 KB (1 byte), desimal memakai titik. 1 KB = 1000 byte. Batas hanya dibandingkan dengan ukuran PDF hasil; berkas yang melebihi batas tetap dapat diunduh. Tidak ada kompresi otomatis atau jaminan diterima institusi.</p>
