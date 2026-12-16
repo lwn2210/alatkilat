@@ -35,14 +35,14 @@ const status = document.querySelector('#status');
 const dropzone = document.querySelector('#dropzone');
 const preview = document.querySelector('#preview');
 const selectedView = document.querySelector('#selected');
-let generation = 0, selected = null, previewUrl = null;
+let generation = 0, selected = null, previewUrl = null, converting = false;
 function clearPreview() {
  if (previewUrl) URL.revokeObjectURL(previewUrl);
  previewUrl = null; preview.removeAttribute('src'); selectedView.hidden = true;
  document.querySelector('#filename').textContent = ''; document.querySelector('#filedetails').textContent = '';
 }
 async function chooseFile(file) {
- const job = ++generation; selected = null; button.disabled = true; clearPreview(); status.classList.remove('error');
+ const job = ++generation; selected = null; converting = false; format.disabled = false; button.disabled = true; clearPreview(); status.classList.remove('error');
  if (!file) { status.textContent = 'Belum ada gambar dipilih.'; return; }
  status.textContent = 'Memeriksa gambar…';
  try {
@@ -67,10 +67,10 @@ fileInput.addEventListener('change', () => chooseFile(fileInput.files[0]));
 for (const event of ['dragenter', 'dragover']) dropzone.addEventListener(event, e => { e.preventDefault(); dropzone.classList.add('dragging'); });
 for (const event of ['dragleave', 'drop']) dropzone.addEventListener(event, e => { e.preventDefault(); dropzone.classList.remove('dragging'); });
 dropzone.addEventListener('drop', e => { fileInput.value = ''; chooseFile(e.dataTransfer.files[0]); });
-format.addEventListener('change', () => { if (selected) { generation++; button.disabled = false; status.textContent = 'Format diubah. Siap dikonversi.'; } });
+format.addEventListener('change', () => { if (selected && !converting) { generation++; button.disabled = false; status.textContent = 'Format diubah. Siap dikonversi.'; } });
 button.addEventListener('click', async () => {
  if (!selected) return;
- const job = ++generation, source = selected, type = format.value; button.disabled = true; status.textContent = 'Mengonversi…';
+ const job = ++generation, source = selected, type = format.value; converting = true; format.disabled = true; button.disabled = true; status.textContent = 'Mengonversi…';
  let bitmap, canvas;
  try {
   bitmap = await createImageBitmap(new Blob([source.bytes])); if (job !== generation) return;
@@ -83,5 +83,5 @@ button.addEventListener('click', async () => {
   const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = type === 'image/png' ? 'alatkilat.png' : 'alatkilat.jpg'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
   status.textContent = 'Unduhan siap. Pilih gambar lain untuk mengulang.';
  } catch (error) { if (job === generation) status.textContent = `Konversi gagal: ${error.message}. Coba lagi atau pilih gambar lain.`; }
- finally { if (bitmap) bitmap.close(); if (canvas) { canvas.width = 0; canvas.height = 0; } if (job === generation) button.disabled = !selected; }
+ finally { if (bitmap) bitmap.close(); if (canvas) { canvas.width = 0; canvas.height = 0; } if (job === generation) { converting = false; format.disabled = false; button.disabled = !selected; } }
 });
